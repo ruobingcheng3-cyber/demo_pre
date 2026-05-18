@@ -29,6 +29,31 @@ export type RobotAction =
   | '安抚'
   | '确认';
 
+export type PendingOutputSource = 'script' | 'event' | 'operator' | 'fallback';
+export type PendingOutputRiskLevel = 'low' | 'medium' | 'high';
+export type PendingOutputStatus = 'pending' | 'approved' | 'rejected' | 'spoken' | 'superseded';
+export type PendingOutputRecommendedAction = 'auto_speak' | 'await_approval' | 'manual_takeover';
+
+export interface PendingRobotOutput {
+  id: string;
+  source: PendingOutputSource;
+  text: string;
+  originalText: string;
+  editedText?: string;
+  action: RobotAction;
+  reason: string;
+  riskLevel: PendingOutputRiskLevel;
+  requiresApproval: boolean;
+  recommendedAction: PendingOutputRecommendedAction;
+  status: PendingOutputStatus;
+  createdAt: Date;
+  relatedEvent?: EventType;
+  relatedLineId?: string;
+  autoApproved: boolean;
+  approvedBy: 'system' | 'operator' | null;
+  decisionNote?: string;
+}
+
 // 对话记录
 export interface Dialogue {
   id: string;
@@ -37,6 +62,7 @@ export interface Dialogue {
   timestamp: Date;
   action?: RobotAction;
   event?: EventType;
+  outputId?: string;
 }
 
 // 事件模板
@@ -52,6 +78,21 @@ export interface GeneratedResponse {
   text: string;
   action: RobotAction;
   confidence: number;
+}
+
+// 脚本分析结果
+export interface ScriptAnalysisResult {
+  coveredLineIds: string[];
+  newInfoSummary: string;
+  adaptations: LineAdaptation[];
+  overallAssessment: 'fully_covered' | 'partially_covered' | 'new_information';
+}
+
+export interface LineAdaptation {
+  lineId: string;
+  action: 'skip' | 'modify' | 'keep';
+  modifiedText?: string;
+  reason: string;
 }
 
 // 事件优先级定义

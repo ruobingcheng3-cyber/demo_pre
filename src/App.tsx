@@ -6,6 +6,7 @@ import { ScriptEditorPage } from '@/pages/ScriptEditorPage';
 import { LotteryPage } from '@/pages/LotteryPage';
 import { ReplayPage } from '@/pages/ReplayPage';
 import { HostingConsolePage } from '@/pages/HostingConsolePage';
+import { AdminPage } from '@/pages/AdminPage';
 
 const App: React.FC = () => {
   return (
@@ -18,6 +19,7 @@ const App: React.FC = () => {
         <Route path="/activities/:id/replay" element={<ReplayPage />} />
         <Route path="/hosting-console" element={<HostingConsolePage />} />
         <Route path="/hosting-demo" element={<Navigate to="/hosting-console" replace />} />
+        <Route path="/admin" element={<AdminPage />} />
         <Route path="/activities/:id/console" element={<Navigate to="/hosting-console" replace />} />
       </Route>
     </Routes>

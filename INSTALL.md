@@ -48,6 +48,44 @@ npm run dev
 
 访问 http://localhost:5173/
 
+### 4.1 低内存本地 TTS（推荐）
+
+如果你希望“录音兜底模式”和机器人播报真正出声，且机器内存比较紧张，推荐直接用 **Piper 本地 TTS**。这条链路会常驻一个很轻的本地语音服务，比浏览器 `speechSynthesis` 更稳。
+
+根据 Piper 官方文档，先安装 HTTP 服务依赖：
+
+```bash
+npm run tts:venv
+npm run tts:install
+```
+
+再下载一套占用最小的中文音色：
+
+```bash
+npm run tts:download:zh
+```
+
+然后启动本地 TTS 服务：
+
+```bash
+npm run tts:local
+```
+
+默认会使用 `zh_CN-huayan-x_low`，模型大约 20.6 MB，适合低内存机器。
+
+### 4.2 前端 TTS 配置
+
+项目默认已经按本地 Piper 配好了，如果你想手动核对，可以确认 `.env.local` 里是下面这些值：
+
+```bash
+VITE_TTS_PROVIDER=piper
+VITE_LOCAL_TTS_ENDPOINT=/api/local-tts
+VITE_LOCAL_TTS_VOICE=zh_CN-huayan-x_low
+VITE_LOCAL_TTS_PROXY_TARGET=http://127.0.0.1:5000
+```
+
+如果你改了 `.env.local` 或 `vite.config.ts`，需要重启 `npm run dev` 才会生效。
+
 ### 5. 使用系统
 
 1. 点击左侧菜单 **"人机协同主持"** 进入控制台
@@ -101,6 +139,16 @@ A: 修改 `vite.config.ts` 中的端口，或运行：
 ```bash
 npm run dev -- --port 5174
 ```
+
+### Q: 录音兜底模式还是没声音？
+A: 先确认这三件事：
+
+```bash
+local-tts/.venv/bin/python -m pip show piper-tts
+curl http://127.0.0.1:5000/voices
+```
+
+然后确认后台页面里 TTS 提供方显示的是 `Piper 本地 TTS`。如果 `curl` 访问失败，说明本地语音服务还没启动。
 
 ---
 

@@ -151,6 +151,23 @@ ${EVENT_PROMPTS[event] || ''}
 }
 
 /**
+ * 带记忆的上下文构建函数
+ */
+export function buildContextWithMemory(
+  stage: string,
+  humanLine: string,
+  event: string,
+  dialogueHistory: Array<{ speaker: string; text: string }>,
+  memories: Array<{ text: string; category: string }>
+): string {
+  const memoryContext = memories.length > 0
+    ? `\n\n操作员补充的上下文信息（请参考这些信息进行回复）：\n${memories.map(m => `- [${m.category}] ${m.text}`).join('\n')}\n`
+    : '';
+
+  return buildContext(stage, humanLine, event, dialogueHistory) + memoryContext;
+}
+
+/**
  * 获取系统提示词（带动态参数）
  */
 export function getSystemPrompt(stage: string, humanLine: string): string {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Card } from '@/components/common/Card';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -9,26 +9,68 @@ import { CurrentSegmentCard } from '@/components/console/CurrentSegmentCard';
 import { RobotStatusPanel } from '@/components/console/RobotStatusPanel';
 import { NextSegmentPreview } from '@/components/console/NextSegmentPreview';
 import { EventLogPanel } from '@/components/console/EventLogPanel';
+import { AnalysisResultPanel } from '@/components/admin/AnalysisResultPanel';
 import { useConsoleStore } from '@/store/consoleStore';
 import { useHostingStore } from '@/store/hostingStore';
+import { useFallbackStore } from '@/store/fallbackStore';
+import { useRuntimeStore } from '@/store/runtimeStore';
 import { EventType } from '@/types/hosting';
-import { getStateLabel } from '@/utils/stateMachine';
-import { ollamaClient } from '@/services/ollamaClient';
+import { Event } from '@/types/stateMachine';
+import { getEventLabel, getStateLabel, getValidEvents } from '@/utils/stateMachine';
+
+const CONTROL_EVENTS: Event[] = [
+  'START_SHOW',
+  'NEXT_SEGMENT',
+  'TRANSITION_TO_LOTTERY',
+  'START_LOTTERY',
+  'JUMP_TO_LOTTERY',
+  'END_LOTTERY',
+  'RETURN_TO_MAIN',
+  'PAUSE',
+  'RESUME',
+  'END_SHOW',
+];
+
+const CONTROL_EVENT_VARIANTS: Partial<Record<Event, 'primary' | 'secondary' | 'danger' | 'success'>> = {
+  START_SHOW: 'success',
+  START_LOTTERY: 'success',
+  RETURN_TO_MAIN: 'success',
+  RESUME: 'success',
+  PAUSE: 'secondary',
+  END_SHOW: 'danger',
+  RESET: 'danger',
+};
 
 export const HostingConsolePage: React.FC = () => {
-  const { currentState, dispatch, script, currentLineIndex, nextLine, addLogEvent, isPlaying, startAutoPlay } = useConsoleStore();
-  const { setHumanLine, triggerEvent, addDialogue, robotResponse, setRobotResponse } = useHostingStore();
+  const { currentState, dispatch, script, currentLineIndex, nextLine, addLogEvent, isPlaying, startAutoPlay, stopAutoPlay } = useConsoleStore();
+  const {
+    setHumanLine,
+    triggerEvent,
+    scriptAnalysisResult,
+    setScriptAnalysisResult,
+    analyzeAndAdaptScript,
+    addDialogue,
+    isGenerating,
+    setGenerating,
+    pendingOutputs,
+    activePendingOutputId,
+    clearDialogue,
+  } = useHostingStore();
+  const runtimeMode = useRuntimeStore(state => state.status.mode);
+  const controlState = useRuntimeStore(state => state.status.controlState);
 
   const [audienceQuestion, setAudienceQuestion] = useState('');
   const [hostSupplement, setHostSupplement] = useState('');
-  const [isGenerating, setIsGenerating] = useState(false);
+  const eventAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const currentLine = script[currentLineIndex];
+  const controlEvents = [...getValidEvents(currentState).filter((event) => CONTROL_EVENTS.includes(event)), 'RESET' as Event];
+  const activePendingOutput = pendingOutputs.find(output => output.id === activePendingOutputId) ?? null;
+  const isAutoRobotFlowLocked = runtimeMode !== 'live' || controlState === 'awaiting_approval';
 
-  // 如果机器人有响应，则使用机器人响应作为当前台词
-  const displayLine = robotResponse ? {
+  const displayLine = activePendingOutput?.status === 'approved' ? {
     lineId: 'robot-response',
-    text: robotResponse,
+    text: activePendingOutput.text,
     speaker: 'robotAssistant'
   } : currentLine;
 
@@ -51,8 +93,8 @@ export const HostingConsolePage: React.FC = () => {
     if (!isPlaying) return;
 
     const interval = setInterval(() => {
-      const { currentLineIndex, script, currentState } = useConsoleStore.getState();
-      if (currentLineIndex < script.length - 1 && currentState !== 'pause' && currentState !== 'finished') {
+      const { currentLineIndex, script, currentState, isPlaying: stillPlaying } = useConsoleStore.getState();
+      if (stillPlaying && currentLineIndex < script.length - 1 && currentState !== 'pause' && currentState !== 'finished') {
         nextLine();
       }
     }, 10000); // 每 10 秒自动播放下一句
@@ -60,7 +102,51 @@ export const HostingConsolePage: React.FC = () => {
     return () => clearInterval(interval);
   }, [isPlaying]);
 
+  useEffect(() => {
+    return () => {
+      if (eventAdvanceTimerRef.current) {
+        clearTimeout(eventAdvanceTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isAutoRobotFlowLocked) {
+      clearPendingEventAdvance();
+      stopAutoPlay();
+    }
+  }, [isAutoRobotFlowLocked, stopAutoPlay]);
+
+  const clearPendingEventAdvance = () => {
+    if (eventAdvanceTimerRef.current) {
+      clearTimeout(eventAdvanceTimerRef.current);
+      eventAdvanceTimerRef.current = null;
+    }
+  };
+
+  const scheduleEventAdvance = (resumeAutoPlay: boolean) => {
+    if (useRuntimeStore.getState().status.mode !== 'live') return;
+    clearPendingEventAdvance();
+    eventAdvanceTimerRef.current = setTimeout(() => {
+      if (useRuntimeStore.getState().status.mode !== 'live') {
+        eventAdvanceTimerRef.current = null;
+        return;
+      }
+      nextLine();
+      if (resumeAutoPlay) {
+        startAutoPlay();
+      }
+      eventAdvanceTimerRef.current = null;
+    }, 10000);
+  };
+
   const handleEventTrigger = async (eventType: EventType) => {
+    const wasAutoPlaying = useConsoleStore.getState().isPlaying;
+    if (wasAutoPlaying) {
+      stopAutoPlay();
+    }
+    clearPendingEventAdvance();
+
     // 记录事件
     addLogEvent('action', `触发场景：${eventType}`, { eventType });
 
@@ -69,13 +155,7 @@ export const HostingConsolePage: React.FC = () => {
 
     // 如果不是主持人打断类事件，延迟后自动继续流程
     if (!needsPause) {
-      // 延迟 10 秒后自动继续下一句
-      setTimeout(() => {
-        // 清除机器人响应，恢复显示脚本台词
-        useHostingStore.getState().clearRobotResponse();
-        // 继续下一句
-        nextLine();
-      }, 10000);
+      scheduleEventAdvance(wasAutoPlaying);
     }
   };
 
@@ -83,86 +163,25 @@ export const HostingConsolePage: React.FC = () => {
     nextLine();
   };
 
-  const handleStartShow = () => {
-    startAutoPlay();
-    dispatch('START_SHOW');
-  };
-
-  // 构建系统提示词
-  const buildSystemPrompt = () => {
-    return `你是一个智云 X1 智能手表发布会的 AI 助手。
-
-产品信息：
-- 产品名称：智云 X1
-- 官方售价：1999 元
-- 首发早鸟价：1599 元（前 1000 名）
-- 发售时间：明天零点
-- 销售渠道：官网和各大电商平台
-
-产品特点：
-- 表身：航空级钛合金，重量 32 克
-- 续航：正常使用 14 天，重度使用 7 天
-- 防水：IP68 级，10 米防水
-- 语音助手：0.5 秒响应，支持 50+ 种指令，支持离线
-- 健康监测：心率、血氧、睡眠、心电图、压力指数、女性健康追踪
-
-当前流程阶段：${getStateLabel(currentState)}
-主持人当前台词：${currentLine?.text || '无'}
-
-请根据产品信息和当前流程，自然、专业地回答观众问题或补充主持人内容。回答要简洁、有对象感，面向"大家"、"你"、"我们"。`;
-  };
-
   // 处理观众提问
   const handleAudienceQuestion = async () => {
     if (!audienceQuestion.trim()) return;
 
-    setIsGenerating(true);
-    addLogEvent('speech', `观众提问：${audienceQuestion}`, { speaker: 'audience' });
+    const questionText = audienceQuestion.trim();
+    const wasAutoPlaying = useConsoleStore.getState().isPlaying;
+    if (wasAutoPlaying) {
+      stopAutoPlay();
+    }
+    clearPendingEventAdvance();
 
-    try {
-      const response = await ollamaClient.chat({
-        model: 'qwen2.5:3b-instruct',
-        messages: [
-          { role: 'system', content: buildSystemPrompt() },
-          { role: 'user', content: `有观众提问：${audienceQuestion}
+    addLogEvent('speech', `观众提问：${questionText}`, { speaker: 'audience' });
 
-请作为机器人助手回答这个问题，回答要自然、专业，并且最后要引导回到发布会主线。` },
-        ],
-        temperature: 0.7,
-        top_p: 0.9,
-      });
+    // 通过 triggerEvent 处理，会自动注入操作员记忆，降级时正确返回主线
+    const needsPause = await triggerEvent('观众提问');
+    setAudienceQuestion('');
 
-      // 显示机器人响应（存到 robotResponse 以便在当前台词中显示）
-      setRobotResponse(response, '接话');
-      addLogEvent('speech', `机器人回答：${response}`, { speaker: 'robot' });
-
-      // 添加到对话历史
-      addDialogue('robot', response, '接话', '观众提问');
-
-      setAudienceQuestion('');
-
-      // 延迟 10 秒后自动继续下一句
-      setTimeout(() => {
-        useHostingStore.getState().clearRobotResponse();
-        nextLine();
-      }, 10000);
-    } catch (error) {
-      console.error('LLM error:', error);
-      // 降级到模板
-      const fallbackResponse = '嗯，这个问题问得很好！让我换个角度解释一下...智云 X1 的设计确实考虑到了很多细节。好，那我们回到刚才的话题。';
-      setRobotResponse(fallbackResponse, '接话');
-      addLogEvent('speech', `机器人回答（降级）：${fallbackResponse}`, { speaker: 'robot' });
-      addDialogue('robot', fallbackResponse, '接话', '观众提问');
-
-      setAudienceQuestion('');
-
-      // 延迟 10 秒后自动继续下一句
-      setTimeout(() => {
-        useHostingStore.getState().clearRobotResponse();
-        nextLine();
-      }, 10000);
-    } finally {
-      setIsGenerating(false);
+    if (!needsPause) {
+      scheduleEventAdvance(wasAutoPlaying);
     }
   };
 
@@ -170,40 +189,33 @@ export const HostingConsolePage: React.FC = () => {
   const handleHostSupplement = async () => {
     if (!hostSupplement.trim()) return;
 
-    setIsGenerating(true);
-    addLogEvent('speech', `主持人补充：${hostSupplement}`, { speaker: 'human' });
-
-    try {
-      const response = await ollamaClient.chat({
-        model: 'qwen2.5:3b-instruct',
-        messages: [
-          { role: 'system', content: buildSystemPrompt() },
-          { role: 'user', content: `主持人补充了以下内容：${hostSupplement}
-
-请作为机器人助手回应主持人的补充，要表示认可、顺势接话，然后自然过渡回发布会主线。` },
-        ],
-        temperature: 0.7,
-        top_p: 0.9,
-      });
-
-      // 显示机器人响应（存到 robotResponse 以便在当前台词中显示）
-      setRobotResponse(response, '让权');
-      addLogEvent('speech', `机器人回应：${response}`, { speaker: 'robot' });
-
-      // 添加到对话历史
-      addDialogue('robot', response, '让权', '主持人补充');
-
-      setHostSupplement('');
-    } catch (error) {
-      console.error('LLM error:', error);
-      // 降级到模板
-      const fallbackResponse = '嗯，主持人补充得很好！我再展开一下...好，那我们继续。';
-      setRobotResponse(fallbackResponse, '让权');
-      addLogEvent('speech', `机器人回应（降级）：${fallbackResponse}`, { speaker: 'robot' });
-      addDialogue('robot', fallbackResponse, '让权', '主持人补充');
-    } finally {
-      setIsGenerating(false);
+    const supplementText = hostSupplement.trim();
+    const wasAutoPlaying = useConsoleStore.getState().isPlaying;
+    if (wasAutoPlaying) {
+      stopAutoPlay();
     }
+    clearPendingEventAdvance();
+
+    addLogEvent('speech', `主持人补充：${supplementText}`, { speaker: 'human' });
+    addDialogue('human', supplementText);
+
+    // 通过 triggerEvent 处理，自动注入操作员记忆
+    await triggerEvent('主持人补充');
+
+    setHostSupplement('');
+
+    // 触发脚本分析（无论 LLM 成功还是降级都执行）
+    setGenerating(true);
+    await analyzeAndAdaptScript(supplementText);
+    setGenerating(false);
+  };
+
+  const handleConfirmAnalysis = () => {
+    setScriptAnalysisResult(null);
+  };
+
+  const handleDismissAnalysis = () => {
+    setScriptAnalysisResult(null);
   };
 
   // 返回主线
@@ -212,22 +224,6 @@ export const HostingConsolePage: React.FC = () => {
     // 继续下一句台词
     nextLine();
   };
-
-  const getEventButton = (event: string) => {
-    const eventMap: Record<string, string> = {
-      START_SHOW: '开始演出',
-      NEXT_SEGMENT: '下一环节',
-      JUMP_TO_LOTTERY: '跳转抽奖',
-      END_LOTTERY: '结束抽奖',
-      PAUSE: '暂停',
-      RESUME: '继续',
-      END_SHOW: '结束晚会',
-      RESET: '重置',
-    };
-    return eventMap[event] || event;
-  };
-
-  const validEvents = ['NEXT_SEGMENT', 'JUMP_TO_LOTTERY', 'END_LOTTERY', 'PAUSE', 'RESUME', 'END_SHOW', 'RESET'];
 
   return (
     <div>
@@ -248,23 +244,37 @@ export const HostingConsolePage: React.FC = () => {
               {isPlaying && (
                 <Badge variant="warning">自动播放中</Badge>
               )}
+              {isAutoRobotFlowLocked && (
+                <Badge variant={runtimeMode === 'fallback' ? 'info' : 'warning'}>
+                  {runtimeMode === 'fallback'
+                    ? '录音兜底接管中'
+                    : controlState === 'awaiting_approval'
+                      ? '等待后台确认中'
+                      : '后台人工接管中'}
+                </Badge>
+              )}
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button
-                variant="success"
-                size="sm"
-                onClick={handleStartShow}
-              >
-                开始演出
-              </Button>
-              {validEvents.map((event) => (
+              {controlEvents.map((event) => (
                 <Button
                   key={event}
-                  variant={event === 'RESUME' ? 'success' : event === 'END_SHOW' || event === 'RESET' ? 'danger' : 'primary'}
+                  variant={CONTROL_EVENT_VARIANTS[event] || 'primary'}
                   size="sm"
-                  onClick={() => dispatch(event as any)}
+                  disabled={isAutoRobotFlowLocked && event !== 'RESET'}
+                  onClick={() => {
+                    if (event === 'RESET') {
+                      clearPendingEventAdvance();
+                      clearDialogue();
+                      useFallbackStore.getState().stopFallback();
+                      useRuntimeStore.getState().restoreNominal('控制台重置，恢复实时协同');
+                    }
+                    if (event === 'START_SHOW') {
+                      startAutoPlay();
+                    }
+                    dispatch(event);
+                  }}
                 >
-                  {getEventButton(event)}
+                  {getEventLabel(event)}
                 </Button>
               ))}
             </div>
@@ -315,7 +325,7 @@ export const HostingConsolePage: React.FC = () => {
             <Button
               onClick={handleAudienceQuestion}
               variant="primary"
-              disabled={isGenerating || !audienceQuestion.trim()}
+              disabled={isGenerating || !audienceQuestion.trim() || isAutoRobotFlowLocked}
             >
               {isGenerating ? '生成中...' : '机器人回答'}
             </Button>
@@ -334,7 +344,7 @@ export const HostingConsolePage: React.FC = () => {
             <Button
               onClick={handleHostSupplement}
               variant="primary"
-              disabled={isGenerating || !hostSupplement.trim()}
+              disabled={isGenerating || !hostSupplement.trim() || isAutoRobotFlowLocked}
             >
               {isGenerating ? '生成中...' : '机器人回应'}
             </Button>
@@ -346,6 +356,17 @@ export const HostingConsolePage: React.FC = () => {
       <div className="mb-6">
         <RobotPanel />
       </div>
+
+      {/* 脚本分析结果 */}
+      {scriptAnalysisResult && (
+        <div className="mb-6">
+          <AnalysisResultPanel
+            result={scriptAnalysisResult}
+            onConfirm={handleConfirmAnalysis}
+            onDismiss={handleDismissAnalysis}
+          />
+        </div>
+      )}
 
       {/* 当前环节卡片 */}
       <div className="mb-6">
@@ -369,7 +390,11 @@ export const HostingConsolePage: React.FC = () => {
 
       {/* 事件触发器 */}
       <div className="mb-6">
-        <EventTrigger onTrigger={handleEventTrigger} disabled={currentState === 'idle' || currentState === 'finished'} />
+        <EventTrigger
+          onTrigger={handleEventTrigger}
+          currentState={currentState}
+          disabled={currentState === 'idle' || currentState === 'finished' || isAutoRobotFlowLocked}
+        />
       </div>
 
       {/* 对话记录 */}

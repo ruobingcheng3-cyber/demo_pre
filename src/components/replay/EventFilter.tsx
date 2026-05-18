@@ -13,6 +13,7 @@ export const EventFilter: React.FC<EventFilterProps> = ({ onFilterChange }) => {
     'speech',
     'lottery',
     'emergency',
+    'host_intervention',
   ]);
 
   const eventTypes: { type: LogEvent['type']; label: string }[] = [
@@ -21,6 +22,7 @@ export const EventFilter: React.FC<EventFilterProps> = ({ onFilterChange }) => {
     { type: 'speech', label: '发言' },
     { type: 'lottery', label: '抽奖' },
     { type: 'emergency', label: '应急' },
+    { type: 'host_intervention', label: '控场' },
   ];
 
   const toggleType = (type: LogEvent['type']) => {

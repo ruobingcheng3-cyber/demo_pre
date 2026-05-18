@@ -1,5 +1,13 @@
 export type Speaker = 'humanHost' | 'robotAssistant' | 'system';
 
+export type LineStatus =
+  | 'pending'
+  | 'active'
+  | 'spoken'
+  | 'covered'
+  | 'adapted'
+  | 'injected';
+
 export type Emotion =
   | 'formalWarm'
   | 'friendly'
@@ -54,6 +62,10 @@ export interface ScriptLine {
   voice: VoiceConfig;
   canInterrupt: boolean;
   nextNodeId: string | null;
+  status?: LineStatus;
+  coveredBy?: string;
+  adaptedFrom?: string;
+  originalText?: string;
 }
 
 export interface ScriptSegment {

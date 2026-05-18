@@ -18,7 +18,7 @@ export const ConsolePage: React.FC = () => {
   const handleAutoPlay = () => {
     if (isPlaying && currentLineIndex < script.length - 1) {
       const currentLine = script[currentLineIndex];
-      const delay = (currentLine.estimatedSpeakSec * 1000 + currentLine.pauseMs) / 10;
+      const delay = currentLine.estimatedSpeakSec * 1000 + currentLine.pauseMs;
 
       const timer = setTimeout(() => {
         nextLine();

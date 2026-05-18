@@ -19,6 +19,10 @@ export const ReplayPage: React.FC = () => {
     stateChanges: eventLog.filter((e) => e.type === 'state_change').length,
     speeches: eventLog.filter((e) => e.type === 'speech').length,
     emergencies: eventLog.filter((e) => e.type === 'emergency').length,
+    autoBroadcasts: eventLog.filter((e) => e.type === 'host_intervention' && e.details?.decision === 'auto_approved').length,
+    confirmedBroadcasts: eventLog.filter((e) => e.type === 'host_intervention' && (e.details?.decision === 'approved' || e.details?.decision === 'approved_edited')).length,
+    rejectedBroadcasts: eventLog.filter((e) => e.type === 'host_intervention' && e.details?.decision === 'rejected').length,
+    manualTakeovers: eventLog.filter((e) => e.type === 'host_intervention' && e.details?.decision === 'manual_takeover').length,
   };
 
   return (
@@ -52,6 +56,30 @@ export const ReplayPage: React.FC = () => {
             {statistics.emergencies}
           </div>
           <div className="text-sm text-gray-500 mt-1">应急次数</div>
+        </Card>
+        <Card className="text-center">
+          <div className="text-3xl font-bold text-green-600">
+            {statistics.autoBroadcasts}
+          </div>
+          <div className="text-sm text-gray-500 mt-1">自动播报</div>
+        </Card>
+        <Card className="text-center">
+          <div className="text-3xl font-bold text-blue-600">
+            {statistics.confirmedBroadcasts}
+          </div>
+          <div className="text-sm text-gray-500 mt-1">后台确认播报</div>
+        </Card>
+        <Card className="text-center">
+          <div className="text-3xl font-bold text-orange-600">
+            {statistics.rejectedBroadcasts}
+          </div>
+          <div className="text-sm text-gray-500 mt-1">后台驳回</div>
+        </Card>
+        <Card className="text-center">
+          <div className="text-3xl font-bold text-amber-700">
+            {statistics.manualTakeovers}
+          </div>
+          <div className="text-sm text-gray-500 mt-1">人工接管</div>
         </Card>
       </div>
 

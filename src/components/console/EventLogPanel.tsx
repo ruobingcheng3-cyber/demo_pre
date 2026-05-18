@@ -20,6 +20,7 @@ export const EventLogPanel: React.FC = () => {
       speech: 'text-purple-600 bg-purple-50',
       lottery: 'text-yellow-600 bg-yellow-50',
       emergency: 'text-red-600 bg-red-50',
+      host_intervention: 'text-amber-700 bg-amber-50',
     };
     return colors[type] || 'text-gray-600 bg-gray-50';
   };
@@ -31,6 +32,7 @@ export const EventLogPanel: React.FC = () => {
       speech: '发言',
       lottery: '抽奖',
       emergency: '应急',
+      host_intervention: '控场',
     };
     return labels[type] || type;
   };

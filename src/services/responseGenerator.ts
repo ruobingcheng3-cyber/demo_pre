@@ -1,9 +1,10 @@
 import { EventType, GeneratedResponse, RobotAction } from '@/types/hosting';
 import { getEventAction } from '@/data/eventTemplates';
 import { ollamaClient } from './ollamaClient';
-import { getSystemPrompt, buildContext } from '@/data/prompts';
+import { getSystemPrompt, buildContext, buildContextWithMemory } from '@/data/prompts';
 import { useHostingStore } from '@/store/hostingStore';
 import { useConsoleStore } from '@/store/consoleStore';
+import { useAdminStore } from '@/store/adminStore';
 
 // 响应生成器
 export class ResponseGenerator {
@@ -44,9 +45,13 @@ export class ResponseGenerator {
     humanLine: string,
     dialogueHistory: Array<{ speaker: string; text: string }>
   ): Promise<string> {
-    // 构建消息
+    const activeMemories = useAdminStore.getState().getActiveMemories();
+    const memoryData = activeMemories.map(m => ({ text: m.text, category: m.category }));
+
     const systemPrompt = getSystemPrompt(stage, humanLine);
-    const userPrompt = buildContext(stage, humanLine, eventType, dialogueHistory);
+    const userPrompt = memoryData.length > 0
+      ? buildContextWithMemory(stage, humanLine, eventType, dialogueHistory, memoryData)
+      : buildContext(stage, humanLine, eventType, dialogueHistory);
 
     const messages = [
       { role: 'system' as const, content: systemPrompt },

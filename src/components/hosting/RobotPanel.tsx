@@ -4,7 +4,19 @@ import { Badge } from '@/components/common/Badge';
 import { useHostingStore } from '@/store/hostingStore';
 
 export const RobotPanel: React.FC = () => {
-  const { robotResponse, robotAction, isGenerating, currentEvent } = useHostingStore();
+  const {
+    robotResponse,
+    robotAction,
+    isGenerating,
+    currentEvent,
+    scriptAnalysisResult,
+    pendingOutputs,
+    activePendingOutputId,
+    approvalLock,
+  } = useHostingStore();
+
+  const activePendingOutput = pendingOutputs.find(output => output.id === activePendingOutputId) ?? null;
+  const openOutputs = pendingOutputs.filter(output => output.status === 'pending' || output.status === 'approved');
 
   const getActionBadge = (action: string) => {
     const variants: Record<string, 'default' | 'success' | 'warning' | 'danger' | 'info'> = {
@@ -22,6 +34,8 @@ export const RobotPanel: React.FC = () => {
     return variants[action] || 'default';
   };
 
+  const showScriptAdjusted = scriptAnalysisResult && robotResponse;
+
   return (
     <Card title="机器人助手" className="mb-4">
       <div className="space-y-4">
@@ -32,9 +46,17 @@ export const RobotPanel: React.FC = () => {
               <Badge variant="warning">
                 <span className="animate-pulse">生成中...</span>
               </Badge>
+            ) : activePendingOutput?.requiresApproval && activePendingOutput.status === 'pending' ? (
+              <Badge variant="warning">等待后台确认</Badge>
             ) : (
               <Badge variant="success">就绪</Badge>
             )}
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm text-gray-500">待播队列:</span>
+            <Badge variant={openOutputs.length > 0 ? 'info' : 'default'}>
+              {openOutputs.length} 条
+            </Badge>
           </div>
           {robotAction && (
             <div className="flex items-center gap-2">
@@ -50,6 +72,12 @@ export const RobotPanel: React.FC = () => {
           <div className="flex items-center gap-2">
             <span className="text-sm text-gray-500">当前事件:</span>
             <Badge variant="info">{currentEvent}</Badge>
+            {showScriptAdjusted && (
+              <Badge variant="warning">脚本调整</Badge>
+            )}
+            {approvalLock && (
+              <Badge variant="warning">谨慎协同</Badge>
+            )}
           </div>
         )}
 

@@ -92,7 +92,11 @@ export const HostingDemoPage: React.FC = () => {
         </div>
       </div>
 
-      <EventTrigger onTrigger={handleEventTrigger} disabled={currentState === 'idle' || currentState === 'finished'} />
+      <EventTrigger
+        onTrigger={handleEventTrigger}
+        currentState={currentState}
+        disabled={currentState === 'idle' || currentState === 'finished'}
+      />
 
       <DialogueLog />
     </div>

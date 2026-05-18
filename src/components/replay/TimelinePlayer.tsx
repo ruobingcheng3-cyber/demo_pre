@@ -13,6 +13,7 @@ export const TimelinePlayer: React.FC = () => {
       speech: '💬',
       lottery: '🎰',
       emergency: '🚨',
+      host_intervention: '🎛️',
     };
     return icons[type] || '📌';
   };

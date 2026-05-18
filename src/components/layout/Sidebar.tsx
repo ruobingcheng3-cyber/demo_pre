@@ -11,6 +11,7 @@ export const Sidebar: React.FC = () => {
     { to: `/activities/${activityId}/lottery`, label: '抽奖面板', icon: '🎰' },
     { to: `/activities/${activityId}/replay`, label: '回放分析', icon: '📊' },
     { to: '/hosting-console', label: '人机协同主持控制台', icon: '🤖' },
+    { to: '/admin', label: '后台管理', icon: '🎛️' },
   ];
 
   return (
